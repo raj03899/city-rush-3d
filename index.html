@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#071426">
+<meta name="description" content="City Rush 3D - a fast-paced endless runner.">
+<link rel="manifest" href="manifest.json">
+<title>City Rush 3D</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#071426;color:white;font-family:system-ui,Arial;touch-action:none}
+#game{position:fixed;inset:0}canvas{display:block}
+#hud{position:fixed;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;pointer-events:none;font-weight:800;text-shadow:0 2px 5px #000}
+.pill{background:#071426bb;border:1px solid #ffffff30;border-radius:14px;padding:8px 12px}
+#overlay{position:fixed;inset:0;display:grid;place-items:center;background:linear-gradient(#06122288,#061222cc);padding:24px;text-align:center}
+.panel{max-width:420px;background:#0b1d32ee;border:1px solid #ffffff35;border-radius:24px;padding:26px;box-shadow:0 20px 70px #0008}
+h1{font-size:clamp(34px,9vw,54px);line-height:1;margin:0 0 12px;color:#65e5ff}
+p{color:#d6e6f4;line-height:1.5}
+button{border:0;border-radius:16px;background:#ffca45;color:#172235;font-size:18px;font-weight:900;padding:14px 28px;margin-top:10px}
+#hint{position:fixed;bottom:18px;left:0;right:0;text-align:center;color:#fff;text-shadow:0 2px 4px #000;pointer-events:none;font-weight:700}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="hud"><div class="pill">⭐ <span id="score">0</span></div><div class="pill">🪙 <span id="coins">0</span></div></div>
+<div id="hint">SWIPE ← →  •  SWIPE UP TO JUMP  •  SWIPE DOWN TO SLIDE</div>
+<div id="overlay"><div class="panel"><h1>CITY RUSH 3D</h1><p>Dodge the trains, grab coins and see how far you can run!</p><p>Swipe to move. Tap the button to start.</p><button id="start">START RUNNING</button></div></div>
+<script type="module">
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js';
+const mount=document.querySelector('#game');
+const scene=new THREE.Scene(); scene.background=new THREE.Color(0x87c9e8); scene.fog=new THREE.Fog(0x87c9e8,28,105);
+const camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.1,180); camera.position.set(0,5.4,10.5); camera.lookAt(0,1,0);
+const renderer=new THREE.WebGLRenderer({antialias:true}); renderer.setPixelRatio(Math.min(devicePixelRatio,2)); renderer.setSize(innerWidth,innerHeight); renderer.shadowMap.enabled=true; mount.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xffffff,0x53677c,2));
+const sun=new THREE.DirectionalLight(0xffffff,2.2); sun.position.set(-5,12,8); sun.castShadow=true; scene.add(sun);
+const mat=(c,r=.8)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
+const groundMat=mat(0x303b49), railMat=mat(0x9ca9b6), sleeperMat=mat(0x5a4639), gold=mat(0xffc928,.3);
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(16,220),groundMat); floor.rotation.x=-Math.PI/2; floor.position.z=-75; floor.receiveShadow=true; scene.add(floor);
+for(let lane=-1;lane<=1;lane++){
+ const rail1=new THREE.Mesh(new THREE.BoxGeometry(.09,.12,210),railMat); rail1.position.set(lane*3-.72,.08,-75); scene.add(rail1);
+ const rail2=rail1.clone();rail2.position.x=lane*3+.72;scene.add(rail2);
+}
+for(let z=8;z>-180;z-=2.5){let s=new THREE.Mesh(new THREE.BoxGeometry(2.25,.12,.28),sleeperMat);s.position.set(0,.02,z);scene.add(s)}
+// simple skyline
+for(let i=0;i<48;i++){const side=i%2?1:-1;const h=4+Math.random()*14;const w=2+Math.random()*3;const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,3+Math.random()*4),mat([0x42617b,0x54748b,0x314b65,0x6d7e8d][i%4]));b.position.set(side*(7+Math.random()*9),h/2,-i*4-8);scene.add(b)}
+// runner made from simple shapes
+const player=new THREE.Group();scene.add(player);
+const blue=mat(0x11a8e8), skin=mat(0xffc99c), dark=mat(0x17283b), red=mat(0xf15a4a);
+function box(parent,w,h,d,m,x,y,z){let o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;parent.add(o);return o}
+box(player,.72,.85,.42,blue,0,1.12,0);box(player,.52,.52,.48,skin,0,1.85,0);box(player,.58,.18,.54,dark,0,2.16,0);
+const armL=box(player,.2,.7,.22,blue,-.48,1.15,0),armR=box(player,.2,.7,.22,blue,.48,1.15,0);
+const legL=box(player,.25,.7,.28,dark,-.2,.42,0),legR=box(player,.25,.7,.28,dark,.2,.42,0);
+player.position.set(0,0,3);
+let lane=0, jump=0, slide=0, running=false, over=false, score=0, coinCount=0, speed=19, spawnTimer=0, coinTimer=0, objects=[];
+const scoreEl=document.querySelector('#score'),coinsEl=document.querySelector('#coins'),overlay=document.querySelector('#overlay');
+function spawnObstacle(){const l=Math.floor(Math.random()*3)-1;const train=Math.random()<.45;const o=new THREE.Group();if(train){box(o,2.15,3.3,5,mat(0xd64d42),0,1.65,0);box(o,2.2,.35,5.05,mat(0xf4d45e),0,3.15,0);box(o,.5,.55,.08,mat(0x9ceaff),-.55,2.3,2.54);box(o,.5,.55,.08,mat(0x9ceaff),.55,2.3,2.54);o.userData={type:'train',w:1.2};}else{box(o,1.7,1.15,1.1,mat(0xf08b32),0,.58,0);box(o,1.9,.15,1.2,mat(0xffd25a),0,1.2,0);o.userData={type:'barrier',w:1};}o.position.set(l*3,0,-95);scene.add(o);objects.push(o)}
+function spawnCoin(){const l=Math.floor(Math.random()*3)-1;const c=new THREE.Mesh(new THREE.TorusGeometry(.38,.13,8,18),gold);c.position.set(l*3,1.45,-95);c.rotation.y=Math.PI/2;c.userData={type:'coin'};scene.add(c);objects.push(c)}
+function reset(){objects.forEach(o=>scene.remove(o));objects=[];lane=0;jump=0;slide=0;score=0;coinCount=0;speed=19;spawnTimer=0;coinTimer=0;over=false;player.position.set(0,0,3);scoreEl.textContent='0';coinsEl.textContent='0'}
+function start(){reset();running=true;overlay.classList.add('hidden')}
+function end(){running=false;over=true;overlay.innerHTML=`<div class="panel"><h1>RUN OVER!</h1><p>Your score: <b>${Math.floor(score)}</b><br>Coins collected: <b>${coinCount}</b></p><button id="again">PLAY AGAIN</button></div>`;overlay.classList.remove('hidden');document.querySelector('#again').onclick=start}
+document.querySelector('#start').onclick=start;
+function move(dir){if(!running)return;if(dir==='left')lane=Math.max(-1,lane-1);if(dir==='right')lane=Math.min(1,lane+1);if(dir==='up'&&jump<=0&&slide<=0)jump=.85;if(dir==='down'&&jump<=0)slide=.65}
+let startX=0,startY=0;
+addEventListener('touchstart',e=>{startX=e.changedTouches[0].clientX;startY=e.changedTouches[0].clientY},{passive:true});
+addEventListener('touchend',e=>{let dx=e.changedTouches[0].clientX-startX,dy=e.changedTouches[0].clientY-startY;if(Math.max(Math.abs(dx),Math.abs(dy))<24)return;if(Math.abs(dx)>Math.abs(dy))move(dx>0?'right':'left');else move(dy<0?'up':'down')},{passive:true});
+addEventListener('keydown',e=>{if(e.key==='ArrowLeft'||e.key==='a')move('left');if(e.key==='ArrowRight'||e.key==='d')move('right');if(e.key==='ArrowUp'||e.key===' ')move('up');if(e.key==='ArrowDown'||e.key==='s')move('down')});
+const clock=new THREE.Clock();
+function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.04);
+ if(running){score+=dt*speed*.7;speed=Math.min(34,19+score/160);spawnTimer-=dt;coinTimer-=dt;if(spawnTimer<=0){spawnObstacle();spawnTimer=Math.max(.58,1.2-(speed-19)*.025)}if(coinTimer<=0){spawnCoin();coinTimer=.7+Math.random()*.55}
+ player.position.x+=(lane*3-player.position.x)*Math.min(1,dt*12);if(jump>0){jump-=dt;player.position.y=Math.sin((.85-jump)/.85*Math.PI)*1.65}else player.position.y=0;if(slide>0){slide-=dt;player.scale.y=.48}else player.scale.y=1;
+ player.rotation.z=(lane*3-player.position.x)*-.025;legL.rotation.x=Math.sin(performance.now()*.014)*.65;legR.rotation.x=-legL.rotation.x;armL.rotation.x=-legL.rotation.x;armR.rotation.x=-legR.rotation.x;
+ for(let i=objects.length-1;i>=0;i--){const o=objects[i];o.position.z+=speed*dt;if(o.userData.type==='coin')o.rotation.z+=dt*3;
+ const near=Math.abs(o.position.z-player.position.z)<(o.userData.type==='train'?2.7:1.15);
+ if(near&&Math.abs(o.position.x-player.position.x)<(o.userData.w||.8)+.35){if(o.userData.type==='coin'){coinCount++;coinsEl.textContent=coinCount;scene.remove(o);objects.splice(i,1);continue}else if(o.userData.type==='barrier'&&jump>.25){}else if(o.userData.type==='train'&&slide>0){}else{end();break}}
+ if(o.position.z>12){scene.remove(o);objects.splice(i,1)}}
+ scoreEl.textContent=Math.floor(score);
+ }
+ renderer.render(scene,camera)}
+animate();
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+if('serviceWorker' in navigator && location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
+</script>
+</body></html>

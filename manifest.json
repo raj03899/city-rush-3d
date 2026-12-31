@@ -1,0 +1,11 @@
+{
+  "name": "City Rush 3D",
+  "short_name": "City Rush",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#071426",
+  "theme_color": "#071426",
+  "description": "A 3D endless runner game."
+}
